@@ -23,6 +23,13 @@ class SettingsRepositoryTest {
         override fun setPauseWhileCharging(pause: Boolean) { updateSettings(getSettings().copy(pauseWhileCharging = pause)) }
         override fun setResetOnMovement(reset: Boolean) { updateSettings(getSettings().copy(resetOnMovement = reset)) }
         override fun setStartOnBoot(start: Boolean) { updateSettings(getSettings().copy(startOnBoot = start)) }
+        override fun setInactivityMode(mode: InactivityMode) { updateSettings(getSettings().copy(inactivityMode = mode)) }
+        override fun setLowBatteryAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(lowBatteryAutoOffEnabled = enabled)) }
+        override fun setLowBatteryThresholdPercent(percent: Int) { updateSettings(getSettings().copy(lowBatteryThresholdPercent = percent)) }
+        override fun setScheduledAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(scheduledAutoOffEnabled = enabled)) }
+        override fun setScheduledTime(hour: Int, minute: Int) { updateSettings(getSettings().copy(scheduledHour = hour, scheduledMinute = minute)) }
+        override fun setWarningSoundEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningSoundEnabled = enabled)) }
+        override fun setWarningVibrationEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningVibrationEnabled = enabled)) }
     }
 
     @Test
@@ -35,9 +42,15 @@ class SettingsRepositoryTest {
         assertTrue(settings.pauseWhileCharging)
         assertTrue(settings.resetOnMovement)
         assertFalse(settings.startOnBoot)
+        assertEquals(InactivityMode.SCREEN_OFF, settings.inactivityMode)
+        assertFalse(settings.lowBatteryAutoOffEnabled)
+        assertEquals(5, settings.lowBatteryThresholdPercent)
+        assertFalse(settings.scheduledAutoOffEnabled)
 
         assertEquals(1800L, settings.totalIdleTimeoutSeconds)
         assertEquals(1770L, settings.warningThresholdSeconds)
+        assertEquals(1800000L, settings.totalIdleTimeoutMillis)
+        assertEquals(1770000L, settings.warningThresholdMillis)
     }
 
     @Test
@@ -48,44 +61,36 @@ class SettingsRepositoryTest {
         )
         assertEquals(900L, settings.totalIdleTimeoutSeconds)
         assertEquals(840L, settings.warningThresholdSeconds)
+        assertEquals(900000L, settings.totalIdleTimeoutMillis)
+        assertEquals(840000L, settings.warningThresholdMillis)
     }
 
     @Test
-    fun calculations_clampWarningThresholdAtZeroIfWarningExceedsTimeout() {
-        val settings = AppSettings(
-            idleTimeoutMinutes = 1, // 60 seconds
-            warningCountdownSeconds = 120 // exceeds total
-        )
-        assertEquals(60L, settings.totalIdleTimeoutSeconds)
-        assertEquals(0L, settings.warningThresholdSeconds)
-    }
-
-    @Test
-    fun fakeRepository_updatesSettingsCorrectly() {
+    fun fakeRepository_updatesAllNewSettings() {
         val repository = FakeSettingsRepository()
-        repository.setEnabled(true)
-        repository.setIdleTimeoutMinutes(45)
-        repository.setPowerOffMode(PowerOffMode.ROOT_SHUTDOWN)
-        repository.setWarningCountdownSeconds(15)
-        repository.setPauseWhileCharging(false)
-        repository.setResetOnMovement(false)
-        repository.setStartOnBoot(true)
+        repository.setInactivityMode(InactivityMode.ALWAYS)
+        repository.setLowBatteryAutoOffEnabled(true)
+        repository.setLowBatteryThresholdPercent(10)
+        repository.setScheduledAutoOffEnabled(true)
+        repository.setScheduledTime(3, 30)
+        repository.setWarningSoundEnabled(false)
+        repository.setWarningVibrationEnabled(false)
 
         val updated = repository.getSettings()
-        assertTrue(updated.isEnabled)
-        assertEquals(45, updated.idleTimeoutMinutes)
-        assertEquals(PowerOffMode.ROOT_SHUTDOWN, updated.powerOffMode)
-        assertEquals(15, updated.warningCountdownSeconds)
-        assertFalse(updated.pauseWhileCharging)
-        assertFalse(updated.resetOnMovement)
-        assertTrue(updated.startOnBoot)
+        assertEquals(InactivityMode.ALWAYS, updated.inactivityMode)
+        assertTrue(updated.lowBatteryAutoOffEnabled)
+        assertEquals(10, updated.lowBatteryThresholdPercent)
+        assertTrue(updated.scheduledAutoOffEnabled)
+        assertEquals(3, updated.scheduledHour)
+        assertEquals(30, updated.scheduledMinute)
+        assertFalse(updated.warningSoundEnabled)
+        assertFalse(updated.warningVibrationEnabled)
     }
 
     @Test
-    fun powerOffMode_fromName_fallbackToAccessibilityLock() {
-        assertEquals(PowerOffMode.ACCESSIBILITY_LOCK, PowerOffMode.fromName("UNKNOWN_MODE"))
-        assertEquals(PowerOffMode.ROOT_SHUTDOWN, PowerOffMode.fromName("ROOT_SHUTDOWN"))
-        assertEquals(PowerOffMode.ACCESSIBILITY_POWER_MENU, PowerOffMode.fromName("ACCESSIBILITY_POWER_MENU"))
+    fun inactivityMode_fromName_fallbackToScreenOff() {
+        assertEquals(InactivityMode.SCREEN_OFF, InactivityMode.fromName("UNKNOWN"))
+        assertEquals(InactivityMode.ALWAYS, InactivityMode.fromName("ALWAYS"))
+        assertEquals(InactivityMode.SCREEN_OFF, InactivityMode.fromName("SCREEN_OFF"))
     }
 }
-

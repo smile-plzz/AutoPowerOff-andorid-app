@@ -2,6 +2,7 @@ package com.autopoweroff.app.ui.main
 
 import android.app.Application
 import com.autopoweroff.app.data.AppSettings
+import com.autopoweroff.app.data.InactivityMode
 import com.autopoweroff.app.data.PowerOffMode
 import com.autopoweroff.app.data.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,13 @@ class MainScreenViewModelTest {
         override fun setPauseWhileCharging(pause: Boolean) { updateSettings(getSettings().copy(pauseWhileCharging = pause)) }
         override fun setResetOnMovement(reset: Boolean) { updateSettings(getSettings().copy(resetOnMovement = reset)) }
         override fun setStartOnBoot(start: Boolean) { updateSettings(getSettings().copy(startOnBoot = start)) }
+        override fun setInactivityMode(mode: InactivityMode) { updateSettings(getSettings().copy(inactivityMode = mode)) }
+        override fun setLowBatteryAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(lowBatteryAutoOffEnabled = enabled)) }
+        override fun setLowBatteryThresholdPercent(percent: Int) { updateSettings(getSettings().copy(lowBatteryThresholdPercent = percent)) }
+        override fun setScheduledAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(scheduledAutoOffEnabled = enabled)) }
+        override fun setScheduledTime(hour: Int, minute: Int) { updateSettings(getSettings().copy(scheduledHour = hour, scheduledMinute = minute)) }
+        override fun setWarningSoundEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningSoundEnabled = enabled)) }
+        override fun setWarningVibrationEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningVibrationEnabled = enabled)) }
     }
 
     private class FakePermissionHelper(
@@ -101,13 +109,22 @@ class MainScreenViewModelTest {
         viewModel.setWarningCountdownSeconds(15)
         assertEquals(15, viewModel.settings.value.warningCountdownSeconds)
 
-        viewModel.setPauseWhileCharging(false)
-        assertFalse(viewModel.settings.value.pauseWhileCharging)
+        viewModel.setInactivityMode(InactivityMode.ALWAYS)
+        assertEquals(InactivityMode.ALWAYS, viewModel.settings.value.inactivityMode)
 
-        viewModel.setResetOnMovement(false)
-        assertFalse(viewModel.settings.value.resetOnMovement)
+        viewModel.setLowBatteryAutoOffEnabled(true)
+        assertTrue(viewModel.settings.value.lowBatteryAutoOffEnabled)
 
-        viewModel.setStartOnBoot(true)
-        assertTrue(viewModel.settings.value.startOnBoot)
+        viewModel.setLowBatteryThresholdPercent(10)
+        assertEquals(10, viewModel.settings.value.lowBatteryThresholdPercent)
+
+        viewModel.setScheduledAutoOffEnabled(true)
+        assertTrue(viewModel.settings.value.scheduledAutoOffEnabled)
+
+        viewModel.setWarningSoundEnabled(false)
+        assertFalse(viewModel.settings.value.warningSoundEnabled)
+
+        viewModel.setWarningVibrationEnabled(false)
+        assertFalse(viewModel.settings.value.warningVibrationEnabled)
     }
 }

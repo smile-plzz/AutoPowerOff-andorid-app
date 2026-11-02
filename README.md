@@ -3,17 +3,21 @@
 **AutoPowerOff** is a modern Android application designed to monitor device idle/unused time and automatically trigger a power-off or screen-lock action to conserve battery and protect privacy.
 
 ## Features
-- **Inactivity Detection**: Tracks when the screen is off or the phone is left untouched/stationary.
-- **Configurable Idle Timer**: Set auto-off delays (e.g., 5m, 10m, 15m, 30m, 1h, 2h).
+- **Inactivity Detection with RTC Wakeup**: Tracks when the screen is off or the phone is left untouched, using hardware RTC `AlarmManager` wakeups that run reliably even in Android Deep Sleep / Doze mode.
+- **Configurable Idle Timer**: Set auto-off delays (5m, 10m, 15m, 30m, 1h, 2h, or custom).
 - **Multiple Turn-Off Modes**:
-  - **Accessibility Lock & Sleep**: Instant lock & screen shutoff using Android Accessibility Service (Recommended, non-root).
+  - **Root Power-Off**: Clean hardware shutdown via `su` with multi-command fallback (`svc power shutdown`, `/system/bin/svc power shutdown`, `reboot -p`, `setprop sys.powerctl shutdown`, `poweroff`). Includes interactive **"Verify Root"** tool in the UI.
+  - **Accessibility Lock & Sleep**: Instant lock & screen shutoff using Android Accessibility Service (Recommended for non-root).
   - **Native Power Menu Trigger**: Brings up the system power dialog automatically.
-  - **Root Power-Off**: Clean hardware shutdown via `su` (`svc power shutdown` / `reboot -p`).
-- **Abort & Warning Countdown**: Visual heads-up notification with audio/vibration and a configurable cancellation window (15s, 30s, 60s) before powering down.
+- **Smart Automations**:
+  - **Low Battery Auto-Power-Off**: Automatically turn off the device when battery falls below a selected percentage (5% - 20%).
+  - **Scheduled Bedtime Auto-Off**: Configure a designated time of day (e.g., 23:30) to automatically shut down the device.
+- **Quick Settings Tile**: 1-tap enable/disable toggle directly from the Android Quick Settings shade.
+- **Abort & Warning Countdown**: Visual heads-up notification with audio/vibration options and a configurable cancellation window (15s, 30s, 60s) before powering down.
 - **Motion Detection**: Reset inactivity timer when the phone is physically moved or picked up.
 - **Charger Protection**: Option to pause the auto-off timer while connected to power.
 - **Boot Persistence**: Option to resume monitoring automatically when the device boots.
-- **Edge-to-Edge Material 3 UI**: Full compliance with Android 15 edge-to-edge guidelines.
+- **Modern Minimal UI & Icon**: Material 3 circular countdown hero dial, preset chips, and a glowing cyan geometric power icon.
 
 ## Project Structure
 ```
@@ -22,9 +26,9 @@ AutoPowerOff/
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── kotlin/com/autopoweroff/app/
-│   │   │   │   ├── data/          # AppSettings, PowerOffMode, SettingsRepository
-│   │   │   │   ├── service/       # IdleTrackingService, AutoPowerOffAccessibilityService
-│   │   │   │   ├── receiver/      # BootReceiver, ServiceActionReceiver
+│   │   │   │   ├── data/          # AppSettings, PowerOffMode, InactivityMode, SettingsRepository
+│   │   │   │   ├── service/       # IdleTrackingService, AutoPowerOffAccessibilityService, AutoPowerOffTileService
+│   │   │   │   ├── receiver/      # AlarmReceiver, BootReceiver, ServiceActionReceiver
 │   │   │   │   ├── ui/            # Compose UI (MainScreen, MainScreenViewModel, Theme)
 │   │   │   │   └── util/          # RootExecutor, PowerActionManager, MotionDetector
 │   │   │   ├── res/               # XML configs, layouts, strings, themes

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.autopoweroff.app.data.AppSettings
 import com.autopoweroff.app.data.DefaultSettingsRepository
+import com.autopoweroff.app.data.InactivityMode
 import com.autopoweroff.app.data.PowerOffMode
 import com.autopoweroff.app.data.SettingsRepository
 import com.autopoweroff.app.service.AutoPowerOffAccessibilityService
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 sealed interface UiMessage {
     data class Info(val message: String) : UiMessage
     data class Error(val message: String) : UiMessage
+    data class Success(val message: String) : UiMessage
 }
 
 interface PermissionHelper {
@@ -79,6 +81,9 @@ class MainScreenViewModel @JvmOverloads constructor(
     private val _isRootAvailable = MutableStateFlow(false)
     val isRootAvailable: StateFlow<Boolean> = _isRootAvailable.asStateFlow()
 
+    private val _rootStatus = MutableStateFlow<RootExecutor.RootStatus>(RootExecutor.RootStatus.NotAvailable)
+    val rootStatus: StateFlow<RootExecutor.RootStatus> = _rootStatus.asStateFlow()
+
     private val _isIgnoringBatteryOptimizations = MutableStateFlow(false)
     val isIgnoringBatteryOptimizations: StateFlow<Boolean> = _isIgnoringBatteryOptimizations.asStateFlow()
 
@@ -94,7 +99,32 @@ class MainScreenViewModel @JvmOverloads constructor(
         _isIgnoringBatteryOptimizations.value = permissionHelper.isIgnoringBatteryOptimizations()
 
         viewModelScope.launch(Dispatchers.IO) {
-            _isRootAvailable.value = permissionHelper.isRootAvailable()
+            val hasRoot = permissionHelper.isRootAvailable()
+            _isRootAvailable.value = hasRoot
+            if (hasRoot) {
+                _rootStatus.value = RootExecutor.requestRootAccess()
+            } else {
+                _rootStatus.value = RootExecutor.RootStatus.NotAvailable
+            }
+        }
+    }
+
+    fun verifyRootPermission() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = RootExecutor.requestRootAccess()
+            _rootStatus.value = result
+            when (result) {
+                is RootExecutor.RootStatus.Granted -> {
+                    _isRootAvailable.value = true
+                    _uiEvents.emit(UiMessage.Success("Superuser granted! (${result.details})"))
+                }
+                is RootExecutor.RootStatus.Denied -> {
+                    _uiEvents.emit(UiMessage.Error("Root denied: ${result.message}"))
+                }
+                RootExecutor.RootStatus.NotAvailable -> {
+                    _uiEvents.emit(UiMessage.Info("su binary not detected on this device."))
+                }
+            }
         }
     }
 
@@ -116,6 +146,7 @@ class MainScreenViewModel @JvmOverloads constructor(
 
     fun setIdleTimeoutMinutes(minutes: Int) {
         settingsRepository.setIdleTimeoutMinutes(minutes)
+        notifyServiceSettingsChanged()
     }
 
     fun setPowerOffMode(mode: PowerOffMode) {
@@ -124,10 +155,12 @@ class MainScreenViewModel @JvmOverloads constructor(
 
     fun setWarningCountdownSeconds(seconds: Int) {
         settingsRepository.setWarningCountdownSeconds(seconds)
+        notifyServiceSettingsChanged()
     }
 
     fun setPauseWhileCharging(pause: Boolean) {
         settingsRepository.setPauseWhileCharging(pause)
+        notifyServiceSettingsChanged()
     }
 
     fun setResetOnMovement(reset: Boolean) {
@@ -138,13 +171,51 @@ class MainScreenViewModel @JvmOverloads constructor(
         settingsRepository.setStartOnBoot(start)
     }
 
+    fun setInactivityMode(mode: InactivityMode) {
+        settingsRepository.setInactivityMode(mode)
+        notifyServiceSettingsChanged()
+    }
+
+    fun setLowBatteryAutoOffEnabled(enabled: Boolean) {
+        settingsRepository.setLowBatteryAutoOffEnabled(enabled)
+    }
+
+    fun setLowBatteryThresholdPercent(percent: Int) {
+        settingsRepository.setLowBatteryThresholdPercent(percent)
+    }
+
+    fun setScheduledAutoOffEnabled(enabled: Boolean) {
+        settingsRepository.setScheduledAutoOffEnabled(enabled)
+        notifyServiceSettingsChanged()
+    }
+
+    fun setScheduledTime(hour: Int, minute: Int) {
+        settingsRepository.setScheduledTime(hour, minute)
+        notifyServiceSettingsChanged()
+    }
+
+    fun setWarningSoundEnabled(enabled: Boolean) {
+        settingsRepository.setWarningSoundEnabled(enabled)
+    }
+
+    fun setWarningVibrationEnabled(enabled: Boolean) {
+        settingsRepository.setWarningVibrationEnabled(enabled)
+    }
+
+    private fun notifyServiceSettingsChanged() {
+        if (settings.value.isEnabled) {
+            val context = getApplication<Application>()
+            IdleTrackingService.resetTimer(context)
+        }
+    }
+
     fun testPowerActionNow() {
         val context = getApplication<Application>()
         val mode = settings.value.powerOffMode
         viewModelScope.launch(Dispatchers.IO) {
             when (val result = PowerActionManager.executePowerAction(context, mode)) {
                 is PowerActionManager.ExecutionResult.Success -> {
-                    _uiEvents.emit(UiMessage.Info("Test execution succeeded for: ${mode.title}"))
+                    _uiEvents.emit(UiMessage.Success("Test action dispatched for: ${mode.title}"))
                 }
                 is PowerActionManager.ExecutionResult.Failure -> {
                     _uiEvents.emit(UiMessage.Error(result.reason))

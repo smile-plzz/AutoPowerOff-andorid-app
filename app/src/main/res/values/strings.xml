@@ -11,4 +11,7 @@
     <string name="service_running_idle">Monitoring idle inactivity…</string>
     <string name="service_paused_charging">Paused: Device is charging</string>
     <string name="warning_notification_title">Device Inactive - Shutting Down Soon</string>
+    <string name="quick_settings_tile_label">Auto-Off</string>
+    <string name="test_power_action">Test Power Action</string>
+    <string name="verify_root_superuser">Verify Superuser Access</string>
 </resources>
