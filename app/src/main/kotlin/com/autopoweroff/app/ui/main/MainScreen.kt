@@ -1,6 +1,7 @@
 package com.autopoweroff.app.ui.main
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,10 +14,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -27,21 +29,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,14 +62,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -66,16 +77,17 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,10 +96,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,12 +112,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.autopoweroff.app.R
 import com.autopoweroff.app.data.AppSettings
+import com.autopoweroff.app.data.EventType
 import com.autopoweroff.app.data.InactivityMode
+import com.autopoweroff.app.data.LogEvent
 import com.autopoweroff.app.data.PowerOffMode
+import com.autopoweroff.app.domain.Scheduling
+import com.autopoweroff.app.domain.Scheduling.IdleState
 import com.autopoweroff.app.service.AutoPowerOffAccessibilityService
 import com.autopoweroff.app.service.IdleServiceState
 import com.autopoweroff.app.util.RootExecutor
-import kotlinx.coroutines.flow.collectLatest
+import java.text.DateFormat
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Date
+import java.util.Locale
+
+private val GoodGreen = Color(0xFF2E7D32)
+private val TIMEOUT_PRESETS = listOf(5, 10, 15, 30, 60, 120)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,43 +142,42 @@ fun MainScreen(
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val serviceState by viewModel.serviceState.collectAsStateWithLifecycle()
-    val isAccessibilityGranted by viewModel.isAccessibilityGranted.collectAsStateWithLifecycle()
-    val isRootAvailable by viewModel.isRootAvailable.collectAsStateWithLifecycle()
+    val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val rootStatus by viewModel.rootStatus.collectAsStateWithLifecycle()
-    val isIgnoringBatteryOptimizations by viewModel.isIgnoringBatteryOptimizations.collectAsStateWithLifecycle()
+    val events by viewModel.events.collectAsStateWithLifecycle()
 
-    var showTestConfirmDialog by remember { mutableStateOf(false) }
+    var showTestConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showCustomTimeout by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-        onResult = { granted ->
-            if (granted) {
-                viewModel.refreshPermissionStatuses()
-            }
+        ActivityResultContracts.RequestPermission()
+    ) { viewModel.refreshPermissionStatuses() }
+
+    fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            context.safeStart(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
         }
-    )
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshPermissionStatuses()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshPermissionStatuses()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
-        viewModel.uiEvents.collectLatest { event ->
-            when (event) {
-                is UiMessage.Info -> snackbarHostState.showSnackbar(event.message)
-                is UiMessage.Success -> snackbarHostState.showSnackbar(event.message)
-                is UiMessage.Error -> snackbarHostState.showSnackbar("Error: ${event.message}")
-            }
-        }
+        viewModel.uiEvents.collect { snackbarHostState.showSnackbar(it.message) }
     }
+
+    val issues = viewModel.blockingIssues(settings, permissions, rootStatus)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -167,33 +194,20 @@ fun MainScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PowerSettingsNew,
+                                Icons.Default.PowerSettingsNew,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.5).sp
-                            )
+                            stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.refreshPermissionStatuses() }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh Status"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         }
     ) { innerPadding ->
@@ -202,95 +216,127 @@ fun MainScreen(
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding),
             contentPadding = innerPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                HeroStatusDialCard(
+            if (issues.isNotEmpty()) {
+                item(key = "issues") {
+                    SetupIssuesCard(
+                        issues = issues,
+                        onFixAccessibility = { context.safeStart(AutoPowerOffAccessibilityService.createSettingsIntent()) },
+                        onFixNotifications = ::requestNotifications,
+                        onVerifyRoot = viewModel::verifyRootPermission,
+                        settings = settings,
+                        permissions = permissions
+                    )
+                }
+            }
+
+            item(key = "hero") {
+                HeroStatusCard(
                     settings = settings,
                     serviceState = serviceState,
-                    onToggle = { viewModel.toggleService(it) }
-                )
-            }
-
-            item {
-                InactivityTimeoutPresets(
-                    selectedMinutes = settings.idleTimeoutMinutes,
-                    inactivityMode = settings.inactivityMode,
-                    onSelectMinutes = { viewModel.setIdleTimeoutMinutes(it) },
-                    onSelectMode = { viewModel.setInactivityMode(it) }
-                )
-            }
-
-            item {
-                PowerOffModeCard(
-                    currentMode = settings.powerOffMode,
-                    isRootAvailable = isRootAvailable,
-                    isAccessibilityGranted = isAccessibilityGranted,
-                    rootStatus = rootStatus,
-                    onSelectMode = { viewModel.setPowerOffMode(it) },
-                    onVerifyRoot = { viewModel.verifyRootPermission() }
-                )
-            }
-
-            item {
-                AutomationFeaturesCard(
-                    settings = settings,
-                    onLowBatteryToggle = { viewModel.setLowBatteryAutoOffEnabled(it) },
-                    onLowBatteryThreshold = { viewModel.setLowBatteryThresholdPercent(it) },
-                    onBedtimeToggle = { viewModel.setScheduledAutoOffEnabled(it) },
-                    onPauseWhileCharging = { viewModel.setPauseWhileCharging(it) },
-                    onResetOnMotion = { viewModel.setResetOnMovement(it) },
-                    onStartOnBoot = { viewModel.setStartOnBoot(it) }
-                )
-            }
-
-            item {
-                SafetyAlertsCard(
-                    settings = settings,
-                    onWarningSeconds = { viewModel.setWarningCountdownSeconds(it) },
-                    onSoundToggle = { viewModel.setWarningSoundEnabled(it) },
-                    onVibrationToggle = { viewModel.setWarningVibrationEnabled(it) }
-                )
-            }
-
-            item {
-                PermissionsDiagnosticsCard(
-                    context = context,
-                    isAccessibilityGranted = isAccessibilityGranted,
-                    isRootAvailable = isRootAvailable,
-                    rootStatus = rootStatus,
-                    isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                    onNotificationClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
+                    onToggle = { enabled ->
+                        if (enabled && !permissions.notifications) requestNotifications()
+                        viewModel.toggleService(enabled)
                     },
-                    onVerifyRoot = { viewModel.verifyRootPermission() }
+                    onCancelCountdown = viewModel::cancelCountdown
                 )
             }
 
-            item {
-                ActionTestCard(
-                    currentMode = settings.powerOffMode,
-                    onTestClick = { showTestConfirmDialog = true }
+            item(key = "timeout") {
+                TimeoutCard(
+                    settings = settings,
+                    onSelectMinutes = viewModel::setIdleTimeoutMinutes,
+                    onCustom = { showCustomTimeout = true },
+                    onSelectMode = viewModel::setInactivityMode
                 )
-                Spacer(modifier = Modifier.height(24.dp))
+            }
+
+            item(key = "action") {
+                PowerOffModeCard(
+                    settings = settings,
+                    permissions = permissions,
+                    rootStatus = rootStatus,
+                    onSelectMode = viewModel::setPowerOffMode,
+                    onVerifyRoot = viewModel::verifyRootPermission
+                )
+            }
+
+            item(key = "bedtime") {
+                BedtimeCard(
+                    settings = settings,
+                    nextBedtimeMillis = serviceState.nextBedtimeMillis,
+                    onToggle = viewModel::setScheduledAutoOffEnabled,
+                    onPickTime = { showTimePicker = true },
+                    onToggleDay = viewModel::toggleScheduledDay
+                )
+            }
+
+            item(key = "rules") {
+                SmartRulesCard(
+                    settings = settings,
+                    accessibilityOn = permissions.accessibility,
+                    onLowBatteryToggle = viewModel::setLowBatteryAutoOffEnabled,
+                    onLowBatteryThreshold = viewModel::setLowBatteryThresholdPercent,
+                    onPauseWhileCharging = viewModel::setPauseWhileCharging,
+                    onPauseMedia = viewModel::setPauseDuringMediaOrCall,
+                    onTouch = viewModel::setDetectTouchActivity,
+                    onResetOnMotion = viewModel::setResetOnMovement,
+                    onStartOnBoot = viewModel::setStartOnBoot
+                )
+            }
+
+            item(key = "warning") {
+                WarningCard(
+                    settings = settings,
+                    onWarningSeconds = viewModel::setWarningCountdownSeconds,
+                    onSoundToggle = viewModel::setWarningSoundEnabled,
+                    onVibrationToggle = viewModel::setWarningVibrationEnabled
+                )
+            }
+
+            item(key = "permissions") {
+                PermissionsCard(
+                    context = context,
+                    permissions = permissions,
+                    rootStatus = rootStatus,
+                    onNotificationClick = ::requestNotifications,
+                    onVerifyRoot = viewModel::verifyRootPermission
+                )
+            }
+
+            item(key = "history") {
+                HistoryCard(events = events, onClear = viewModel::clearHistory)
+            }
+
+            item(key = "test") {
+                ActionTestCard(currentMode = settings.powerOffMode, onTestClick = { showTestConfirmDialog = true })
+            }
+
+            item(key = "footer") {
+                Text(
+                    text = "AutoPowerOff ${context.appVersion()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                )
             }
         }
     }
 
     if (showTestConfirmDialog) {
+        val isRoot = settings.powerOffMode == PowerOffMode.ROOT_SHUTDOWN ||
+            settings.powerOffMode == PowerOffMode.ACCESSIBILITY_POWER_OFF
         AlertDialog(
             onDismissRequest = { showTestConfirmDialog = false },
-            title = { Text("Confirm Power Action Test") },
+            title = { Text("Run \"${settings.powerOffMode.title}\" now?") },
             text = {
                 Text(
-                    "You are testing '${settings.powerOffMode.title}'.\n\n" +
-                        if (settings.powerOffMode == PowerOffMode.ROOT_SHUTDOWN)
-                            "CAUTION: If root is granted, this will immediately execute hardware power shutdown (`svc power shutdown`)!"
-                        else
-                            "This will immediately trigger the selected action."
+                    if (isRoot) "Your phone will power off right away. Save your work first."
+                    else "The action runs immediately so you can check it works."
                 )
             },
             confirmButton = {
@@ -299,63 +345,151 @@ fun MainScreen(
                         showTestConfirmDialog = false
                         viewModel.testPowerActionNow()
                     },
-                    colors = if (settings.powerOffMode == PowerOffMode.ROOT_SHUTDOWN) {
-                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    } else {
-                        ButtonDefaults.buttonColors()
-                    }
-                ) {
-                    Text("Execute Now")
-                }
+                    colors = if (isRoot) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    else ButtonDefaults.buttonColors()
+                ) { Text("Run now") }
             },
-            dismissButton = {
-                TextButton(onClick = { showTestConfirmDialog = false }) {
-                    Text("Cancel")
-                }
+            dismissButton = { TextButton(onClick = { showTestConfirmDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showCustomTimeout) {
+        CustomTimeoutDialog(
+            initialMinutes = settings.idleTimeoutMinutes,
+            onDismiss = { showCustomTimeout = false },
+            onConfirm = {
+                viewModel.setIdleTimeoutMinutes(it)
+                showCustomTimeout = false
             }
+        )
+    }
+
+    if (showTimePicker) {
+        val state = rememberTimePickerState(
+            initialHour = settings.scheduledHour,
+            initialMinute = settings.scheduledMinute,
+            is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Bedtime") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setScheduledTime(state.hour, state.minute)
+                    showTimePicker = false
+                }) { Text("Set") }
+            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } }
         )
     }
 }
 
-/**
- * Modern Minimalist Hero Dial Card showing active countdown / idle status.
- */
+// region cards
+
 @Composable
-private fun HeroStatusDialCard(
+private fun SectionCard(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    OutlinedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SetupIssuesCard(
+    issues: List<String>,
+    settings: AppSettings,
+    permissions: PermissionState,
+    onFixAccessibility: () -> Unit,
+    onFixNotifications: () -> Unit,
+    onVerifyRoot: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        ),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ErrorOutline, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Finish setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            issues.forEach {
+                Text("• $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (settings.powerOffMode.needsAccessibility && !permissions.accessibility) {
+                    FilledTonalButton(onClick = onFixAccessibility) { Text("Open Accessibility") }
+                }
+                if (!permissions.notifications) {
+                    FilledTonalButton(onClick = onFixNotifications) { Text("Allow notifications") }
+                }
+                if (settings.powerOffMode.needsRoot) {
+                    FilledTonalButton(onClick = onVerifyRoot) { Text("Verify root") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroStatusCard(
     settings: AppSettings,
     serviceState: IdleServiceState,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    onCancelCountdown: () -> Unit
 ) {
     val isEnabled = settings.isEnabled
-    val totalSeconds = (settings.idleTimeoutMinutes * 60).toFloat()
-    val remaining = serviceState.remainingSeconds.toFloat()
-    val progress = if (isEnabled && totalSeconds > 0) {
-        (remaining / totalSeconds).coerceIn(0f, 1f)
-    } else 0f
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
-        label = "HeroProgress"
-    )
-
+    val running = isEnabled && serviceState.isRunning
+    val warning = running && serviceState.isWarningActive
+    val totalSeconds = if (warning) settings.warningCountdownSeconds.toFloat() else settings.totalIdleTimeoutSeconds.toFloat()
+    val progress = when {
+        !running -> 0f
+        totalSeconds <= 0f -> 0f
+        else -> (serviceState.remainingSeconds / totalSeconds).coerceIn(0f, 1f)
+    }
+    val animatedProgress by animateFloatAsState(progress, ProgressIndicatorDefaults.ProgressAnimationSpec, label = "progress")
     val dialColor by animateColorAsState(
-        targetValue = when {
-            serviceState.isWarningActive -> MaterialTheme.colorScheme.error
-            serviceState.isCharging && settings.pauseWhileCharging -> MaterialTheme.colorScheme.tertiary
-            isEnabled -> MaterialTheme.colorScheme.primary
+        when {
+            warning -> MaterialTheme.colorScheme.error
+            running && serviceState.idleState == IdleState.ARMED -> MaterialTheme.colorScheme.primary
+            running -> MaterialTheme.colorScheme.tertiary
             else -> MaterialTheme.colorScheme.outlineVariant
         },
-        label = "HeroColor"
+        label = "dialColor"
     )
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(28.dp)
     ) {
         Column(
@@ -364,322 +498,239 @@ private fun HeroStatusDialCard(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Circular Progress Indicator & Center Status
-            Box(
-                modifier = Modifier.size(190.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Background Track
+            Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     progress = { 1f },
                     modifier = Modifier.size(180.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     strokeWidth = 10.dp,
-                    strokeCap = ProgressIndicatorDefaults.CircularDeterminateStrokeCap
+                    gapSize = 0.dp,
+                    trackColor = Color.Transparent
                 )
-                // Active Progress Arc
                 CircularProgressIndicator(
-                    progress = { if (isEnabled) animatedProgress else 0f },
+                    progress = { animatedProgress },
                     modifier = Modifier.size(180.dp),
                     color = dialColor,
                     strokeWidth = 10.dp,
-                    strokeCap = ProgressIndicatorDefaults.CircularDeterminateStrokeCap
+                    gapSize = 0.dp,
+                    trackColor = Color.Transparent
                 )
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    if (isEnabled) {
-                        if (serviceState.isWarningActive) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when {
+                        !isEnabled -> {
+                            Icon(
+                                Icons.Default.PowerSettingsNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("Off", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        warning -> {
                             Text(
-                                text = "${serviceState.warningRemainingSeconds}s",
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
+                                "${serviceState.warningRemainingSeconds}s",
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
                             )
                             Text(
-                                text = "SHUTDOWN SOON",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            )
-                        } else {
-                            val mins = serviceState.remainingSeconds / 60
-                            val secs = serviceState.remainingSeconds % 60
-                            val timeText = if (mins >= 60) {
-                                "${mins / 60}h ${mins % 60}m"
-                            } else {
-                                String.format("%02d:%02d", mins, secs)
-                            }
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                            Text(
-                                text = when {
-                                    serviceState.isCharging && settings.pauseWhileCharging -> "Paused (Charging)"
-                                    serviceState.isScreenOff -> "Screen Locked"
-                                    settings.inactivityMode == InactivityMode.ALWAYS -> "Continuous Idle"
-                                    else -> "Arms on Lock"
-                                },
+                                serviceState.warningSource?.label ?: "Turning off",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
                             )
                         }
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Disabled",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        else -> {
+                            Text(
+                                Scheduling.formatDuration(serviceState.remainingSeconds),
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                statusLabel(serviceState),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            AnimatedVisibility(visible = warning) {
+                Button(
+                    onClick = onCancelCountdown,
+                    modifier = Modifier.padding(top = 12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Cancel countdown") }
+            }
 
-            // Main Switch Row
+            Spacer(Modifier.height(16.dp))
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp)),
+                    .clip(RoundedCornerShape(20.dp))
+                    .toggleable(value = isEnabled, role = Role.Switch, onValueChange = onToggle),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (isEnabled) "AutoPowerOff Active" else "AutoPowerOff Off",
+                            if (isEnabled) "AutoPowerOff is on" else "AutoPowerOff is off",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (isEnabled) "Timer armed via AlarmManager" else "Tap switch to begin monitoring",
+                            if (isEnabled) "${settings.powerOffMode.title} after ${Scheduling.formatMinutesLabel(settings.idleTimeoutMinutes)} idle"
+                            else "Turn on to start watching for inactivity",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
-                        checked = isEnabled,
-                        onCheckedChange = onToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
+                    Switch(checked = isEnabled, onCheckedChange = null)
                 }
             }
         }
     }
 }
 
-/**
- * Timeout Presets and Inactivity Mode selector.
- */
+private fun statusLabel(state: IdleServiceState): String = when (state.idleState) {
+    IdleState.DISABLED -> "Starting…"
+    IdleState.CHARGING_PAUSED -> "Paused while charging"
+    IdleState.WAITING_FOR_SCREEN_OFF -> "Starts when screen turns off"
+    IdleState.WAITING_FOR_ACTIVITY -> "Done. Waiting for you"
+    IdleState.ARMED -> if (state.isScreenOff) "Screen off: counting down" else "Counting down"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InactivityTimeoutPresets(
-    selectedMinutes: Int,
-    inactivityMode: InactivityMode,
+private fun TimeoutCard(
+    settings: AppSettings,
     onSelectMinutes: (Int) -> Unit,
+    onCustom: () -> Unit,
     onSelectMode: (InactivityMode) -> Unit
 ) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Timer,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Inactivity Duration",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+    SectionCard(title = "Turn off after", icon = Icons.Default.Timer) {
+        val isCustom = settings.idleTimeoutMinutes !in TIMEOUT_PRESETS
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            TIMEOUT_PRESETS.forEach { minutes ->
+                FilterChip(
+                    selected = settings.idleTimeoutMinutes == minutes,
+                    onClick = { onSelectMinutes(minutes) },
+                    label = { Text(Scheduling.formatMinutesLabel(minutes)) }
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Presets
-            val presets = listOf(5, 10, 15, 30, 60, 120)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presets.take(3).forEach { minutes ->
-                    FilterChip(
-                        selected = selectedMinutes == minutes,
-                        onClick = { onSelectMinutes(minutes) },
-                        label = { Text("${minutes}m") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presets.drop(3).forEach { minutes ->
-                    val label = if (minutes >= 60) "${minutes / 60}h" else "${minutes}m"
-                    FilterChip(
-                        selected = selectedMinutes == minutes,
-                        onClick = { onSelectMinutes(minutes) },
-                        label = { Text(label) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-            // Inactivity Mode (Screen Off vs Always)
-            Text(
-                text = "Inactivity Trigger",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium
+            FilterChip(
+                selected = isCustom,
+                onClick = onCustom,
+                label = { Text(if (isCustom) "Custom: ${Scheduling.formatMinutesLabel(settings.idleTimeoutMinutes)}" else "Custom…") }
             )
-            Spacer(modifier = Modifier.height(6.dp))
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                InactivityMode.entries.forEach { mode ->
-                    val isSelected = inactivityMode == mode
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectMode(mode) },
-                        label = { Text(mode.title) },
-                        modifier = Modifier.weight(1f),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
-                        )
-                    )
-                }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("Start counting when", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            InactivityMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = settings.inactivityMode == mode,
+                    onClick = { onSelectMode(mode) },
+                    label = { Text(mode.title) },
+                    modifier = Modifier.weight(1f)
+                )
             }
-            Text(
-                text = inactivityMode.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        }
+        Text(
+            settings.inactivityMode.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (settings.inactivityMode == InactivityMode.SCREEN_OFF && settings.powerOffMode == PowerOffMode.ACCESSIBILITY_LOCK) {
+            HintText("The screen is already locked when it is off, so \"Lock Screen\" changes nothing here. Pick a power-off action, or count while the screen is left on.")
         }
     }
 }
 
-/**
- * Turn-Off Mode Selection Card with Superuser test action.
- */
+@Composable
+private fun HintText(text: String) {
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Top) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier
+                .size(16.dp)
+                .padding(top = 2.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+    }
+}
+
 @Composable
 private fun PowerOffModeCard(
-    currentMode: PowerOffMode,
-    isRootAvailable: Boolean,
-    isAccessibilityGranted: Boolean,
+    settings: AppSettings,
+    permissions: PermissionState,
     rootStatus: RootExecutor.RootStatus,
     onSelectMode: (PowerOffMode) -> Unit,
     onVerifyRoot: () -> Unit
 ) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.PowerSettingsNew,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Power Action Mechanism",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            PowerOffMode.entries.forEach { mode ->
-                val isSelected = currentMode == mode
-                OutlinedCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable { onSelectMode(mode) },
-                    border = BorderStroke(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { onSelectMode(mode) }
+    SectionCard(title = "What happens", icon = Icons.Default.PowerSettingsNew) {
+        PowerOffMode.entries.forEach { mode ->
+            val selected = settings.powerOffMode == mode
+            OutlinedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelectMode(mode) }),
+                border = BorderStroke(
+                    if (selected) 2.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected, onClick = null)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(mode.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            mode.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = mode.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = mode.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            if (mode == PowerOffMode.ROOT_SHUTDOWN && isSelected) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    val statusText = when (rootStatus) {
-                                        is RootExecutor.RootStatus.Granted -> "✓ Superuser Active"
-                                        is RootExecutor.RootStatus.Denied -> "✗ Superuser Denied"
-                                        RootExecutor.RootStatus.NotAvailable -> "su binary not detected"
-                                    }
-                                    Text(
-                                        text = statusText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (rootStatus is RootExecutor.RootStatus.Granted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
-                                    )
-                                    OutlinedButton(
-                                        onClick = onVerifyRoot,
-                                        contentPadding = ButtonDefaults.ContentPadding
-                                    ) {
-                                        Text("Verify Root", fontSize = 12.sp)
-                                    }
-                                }
+                        val requirement = when {
+                            mode.needsAccessibility && !permissions.accessibility -> "Needs Accessibility service"
+                            mode.needsRoot && !permissions.rootAvailable -> "Root not detected"
+                            else -> null
+                        }
+                        requirement?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (mode == PowerOffMode.ROOT_SHUTDOWN && selected) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    rootStatusText(rootStatus),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (rootStatus is RootExecutor.RootStatus.Granted) GoodGreen else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(onClick = onVerifyRoot) { Text("Verify root") }
                             }
                         }
                     }
@@ -689,290 +740,331 @@ private fun PowerOffModeCard(
     }
 }
 
-/**
- * Automation card: Bedtime scheduling, Low battery protection, Charger bypass, Motion sensing.
- */
-@Composable
-private fun AutomationFeaturesCard(
-    settings: AppSettings,
-    onLowBatteryToggle: (Boolean) -> Unit,
-    onLowBatteryThreshold: (Int) -> Unit,
-    onBedtimeToggle: (Boolean) -> Unit,
-    onPauseWhileCharging: (Boolean) -> Unit,
-    onResetOnMotion: (Boolean) -> Unit,
-    onStartOnBoot: (Boolean) -> Unit
-) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = "Automation & Battery Rules",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+private fun rootStatusText(status: RootExecutor.RootStatus) = when (status) {
+    is RootExecutor.RootStatus.Granted -> "Superuser granted"
+    is RootExecutor.RootStatus.Denied -> "Superuser denied"
+    RootExecutor.RootStatus.NotAvailable -> "No su binary found"
+    RootExecutor.RootStatus.Unknown -> "Not checked yet"
+}
 
-            // Low Battery Protection
-            MinimalToggleRow(
-                icon = Icons.Default.BatteryAlert,
-                title = "Low Battery Auto-Off",
-                subtitle = "Power down if battery drops below ${settings.lowBatteryThresholdPercent}%",
-                checked = settings.lowBatteryAutoOffEnabled,
-                onCheckedChange = onLowBatteryToggle
-            )
-            AnimatedVisibility(visible = settings.lowBatteryAutoOffEnabled) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 36.dp, top = 6.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(5, 10, 15).forEach { percent ->
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BedtimeCard(
+    settings: AppSettings,
+    nextBedtimeMillis: Long?,
+    onToggle: (Boolean) -> Unit,
+    onPickTime: () -> Unit,
+    onToggleDay: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val timeText = remember(settings.scheduledHour, settings.scheduledMinute) {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, settings.scheduledHour)
+            set(java.util.Calendar.MINUTE, settings.scheduledMinute)
+        }
+        android.text.format.DateFormat.getTimeFormat(context).format(cal.time)
+    }
+    SectionCard(title = "Bedtime", icon = Icons.Default.Bedtime) {
+        ToggleRow(
+            icon = Icons.Default.Alarm,
+            title = "Turn off at bedtime",
+            subtitle = "Runs the action at a set time, with the same countdown and Cancel button",
+            checked = settings.scheduledAutoOffEnabled,
+            onCheckedChange = onToggle
+        )
+        AnimatedVisibility(visible = settings.scheduledAutoOffEnabled) {
+            Column(Modifier.padding(top = 10.dp)) {
+                OutlinedButton(onClick = onPickTime, modifier = Modifier.fillMaxWidth()) {
+                    Text("Time: $timeText")
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DayOfWeek.entries.forEach { day ->
+                        val bit = Scheduling.dayBit(day)
                         FilterChip(
-                            selected = settings.lowBatteryThresholdPercent == percent,
-                            onClick = { onLowBatteryThreshold(percent) },
-                            label = { Text("$percent%") },
-                            modifier = Modifier.weight(1f)
+                            selected = settings.scheduledDaysMask and bit != 0,
+                            onClick = { onToggleDay(bit) },
+                            label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
                         )
                     }
                 }
+                val next = when {
+                    settings.scheduledDaysMask == 0 -> "Pick at least one day"
+                    !settings.isEnabled -> "Turn AutoPowerOff on to use bedtime"
+                    nextBedtimeMillis != null ->
+                        "Next: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(nextBedtimeMillis))
+                    else -> null
+                }
+                next?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Bedtime Scheduled Power-Off
-            MinimalToggleRow(
-                icon = Icons.Default.Bedtime,
-                title = "Scheduled Bedtime Auto-Off",
-                subtitle = "Automatically shut down at 02:00 AM if idle",
-                checked = settings.scheduledAutoOffEnabled,
-                onCheckedChange = onBedtimeToggle
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Pause while charging
-            MinimalToggleRow(
-                icon = Icons.Default.BatteryChargingFull,
-                title = "Pause While Charging",
-                subtitle = "Never power off while plugged into a charger",
-                checked = settings.pauseWhileCharging,
-                onCheckedChange = onPauseWhileCharging
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Reset on motion
-            MinimalToggleRow(
-                icon = Icons.AutoMirrored.Filled.DirectionsRun,
-                title = "Reset on Physical Movement",
-                subtitle = "Picking up or moving the phone resets the idle timer",
-                checked = settings.resetOnMovement,
-                onCheckedChange = onResetOnMotion
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Start on boot
-            MinimalToggleRow(
-                icon = Icons.Default.PowerSettingsNew,
-                title = "Start on Device Boot",
-                subtitle = "Resume idle tracking automatically after reboot",
-                checked = settings.startOnBoot,
-                onCheckedChange = onStartOnBoot
-            )
         }
     }
 }
 
-/**
- * Safety Warning & Alert settings.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SafetyAlertsCard(
+private fun SmartRulesCard(
+    settings: AppSettings,
+    accessibilityOn: Boolean,
+    onLowBatteryToggle: (Boolean) -> Unit,
+    onLowBatteryThreshold: (Int) -> Unit,
+    onPauseWhileCharging: (Boolean) -> Unit,
+    onPauseMedia: (Boolean) -> Unit,
+    onTouch: (Boolean) -> Unit,
+    onResetOnMotion: (Boolean) -> Unit,
+    onStartOnBoot: (Boolean) -> Unit
+) {
+    SectionCard(title = "Smart rules", icon = Icons.Default.Security) {
+        ToggleRow(
+            Icons.Default.BatteryAlert,
+            "Low battery power-off",
+            "Turn off at ${settings.lowBatteryThresholdPercent}% to keep a reserve for later",
+            settings.lowBatteryAutoOffEnabled,
+            onLowBatteryToggle
+        )
+        AnimatedVisibility(visible = settings.lowBatteryAutoOffEnabled) {
+            FlowRow(
+                modifier = Modifier.padding(start = 32.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(3, 5, 10, 15, 20).forEach { percent ->
+                    FilterChip(
+                        selected = settings.lowBatteryThresholdPercent == percent,
+                        onClick = { onLowBatteryThreshold(percent) },
+                        label = { Text("$percent%") }
+                    )
+                }
+            }
+        }
+        RuleDivider()
+        ToggleRow(
+            Icons.Default.BatteryChargingFull,
+            "Pause while charging",
+            "Never turn off while plugged in",
+            settings.pauseWhileCharging,
+            onPauseWhileCharging
+        )
+        RuleDivider()
+        ToggleRow(
+            Icons.Default.MusicNote,
+            "Pause for music and calls",
+            "Wait while audio is playing or a call is active",
+            settings.pauseDuringMediaOrCall,
+            onPauseMedia
+        )
+        RuleDivider()
+        ToggleRow(
+            Icons.Default.TouchApp,
+            "Count taps and scrolling as activity",
+            if (accessibilityOn) "Resets the timer while you use the phone (\"Screen left on\" mode)"
+            else "Needs the Accessibility service",
+            settings.detectTouchActivity,
+            onTouch
+        )
+        RuleDivider()
+        ToggleRow(
+            Icons.AutoMirrored.Filled.DirectionsRun,
+            "Reset on movement",
+            "Picking up or moving the phone resets the timer",
+            settings.resetOnMovement,
+            onResetOnMotion
+        )
+        RuleDivider()
+        ToggleRow(
+            Icons.Default.RestartAlt,
+            "Start after reboot",
+            "Turn monitoring back on when the phone starts",
+            settings.startOnBoot,
+            onStartOnBoot
+        )
+    }
+}
+
+@Composable
+private fun RuleDivider() = HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+@Composable
+private fun WarningCard(
     settings: AppSettings,
     onWarningSeconds: (Int) -> Unit,
     onSoundToggle: (Boolean) -> Unit,
     onVibrationToggle: (Boolean) -> Unit
 ) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Warning Alert & Countdown",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+    SectionCard(title = "Warning before turning off", icon = Icons.Default.Warning) {
+        Text("Countdown length", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(15, 30, 60, 120).forEach { seconds ->
+                FilterChip(
+                    selected = settings.warningCountdownSeconds == seconds,
+                    onClick = { onWarningSeconds(seconds) },
+                    label = { Text(if (seconds >= 60) "${seconds / 60} min" else "$seconds s") },
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+        }
+        RuleDivider()
+        ToggleRow(Icons.AutoMirrored.Filled.VolumeUp, "Sound", "Play a tone when the countdown starts", settings.warningSoundEnabled, onSoundToggle)
+        RuleDivider()
+        ToggleRow(Icons.Default.Vibration, "Vibration", "Vibrate when the countdown starts", settings.warningVibrationEnabled, onVibrationToggle)
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+@Composable
+private fun PermissionsCard(
+    context: Context,
+    permissions: PermissionState,
+    rootStatus: RootExecutor.RootStatus,
+    onNotificationClick: () -> Unit,
+    onVerifyRoot: () -> Unit
+) {
+    SectionCard(title = "Permissions", icon = Icons.Default.Lock) {
+        PermissionRow(
+            Icons.Default.Security,
+            "Accessibility service",
+            when {
+                permissions.accessibility && permissions.accessibilityConnected -> "On and connected"
+                permissions.accessibility -> "On; reconnecting"
+                else -> "Needed to lock, open the power menu and see taps"
+            },
+            permissions.accessibility,
+            "Enable"
+        ) { context.safeStart(AutoPowerOffAccessibilityService.createSettingsIntent()) }
+        RuleDivider()
+        PermissionRow(
+            Icons.Default.Notifications,
+            "Notifications",
+            if (permissions.notifications) "Countdown and Cancel button will show" else "Needed to show the countdown",
+            permissions.notifications,
+            "Allow",
+            onNotificationClick
+        )
+        RuleDivider()
+        PermissionRow(
+            Icons.Default.BatteryChargingFull,
+            "Unrestricted battery",
+            if (permissions.batteryUnrestricted) "Monitoring will not be put to sleep" else "Recommended so the phone doesn't stop monitoring",
+            permissions.batteryUnrestricted,
+            "Allow"
+        ) {
+            val ok = context.safeStart(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+            )
+            if (!ok) context.safeStart(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RuleDivider()
+            PermissionRow(
+                Icons.Default.Alarm,
+                "Alarms & reminders",
+                if (permissions.exactAlarms) "Timers fire on time, even in deep sleep" else "Needed for on-time power-off",
+                permissions.exactAlarms,
+                "Allow"
             ) {
-                listOf(15, 30, 60).forEach { seconds ->
-                    FilterChip(
-                        selected = settings.warningCountdownSeconds == seconds,
-                        onClick = { onWarningSeconds(seconds) },
-                        label = { Text("${seconds}s Window") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                context.safeStart(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+                )
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-            MinimalToggleRow(
-                icon = Icons.Default.VolumeUp,
-                title = "Audible Warning Sound",
-                subtitle = "Play alert tone when warning countdown begins",
-                checked = settings.warningSoundEnabled,
-                onCheckedChange = onSoundToggle
+        }
+        RuleDivider()
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = if (rootStatus is RootExecutor.RootStatus.Granted) GoodGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            MinimalToggleRow(
-                icon = Icons.Default.Notifications,
-                title = "Warning Vibration",
-                subtitle = "Pulse vibration pattern during countdown",
-                checked = settings.warningVibrationEnabled,
-                onCheckedChange = onVibrationToggle
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Root (optional)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    if (permissions.rootAvailable) rootStatusText(rootStatus) else "Not rooted. Only needed for Root shutdown",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (permissions.rootAvailable) TextButton(onClick = onVerifyRoot) { Text("Verify") }
         }
     }
 }
 
-/**
- * System Diagnostics & Permissions.
- */
 @Composable
-private fun PermissionsDiagnosticsCard(
-    context: Context,
-    isAccessibilityGranted: Boolean,
-    isRootAvailable: Boolean,
-    rootStatus: RootExecutor.RootStatus,
-    isIgnoringBatteryOptimizations: Boolean,
-    onNotificationClick: () -> Unit,
-    onVerifyRoot: () -> Unit
-) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+private fun HistoryCard(events: List<LogEvent>, onClear: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    SectionCard(title = "Recent activity", icon = Icons.Default.History) {
+        if (events.isEmpty()) {
             Text(
-                text = "System Diagnostics & Grants",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                "Nothing yet. Actions, countdowns and cancellations will appear here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Accessibility Status
-            PermissionRow(
-                icon = Icons.Default.Security,
-                title = "Accessibility Assistant",
-                description = if (isAccessibilityGranted) "Active and ready" else "Required for non-root screen lock & power menu",
-                isGranted = isAccessibilityGranted,
-                actionLabel = "Enable",
-                onAction = {
-                    context.startActivity(AutoPowerOffAccessibilityService.createSettingsIntent())
-                }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Root Status
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = if (rootStatus is RootExecutor.RootStatus.Granted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
+        } else {
+            val shown = if (expanded) events else events.take(5)
+            val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+            shown.forEach { event ->
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                    Box(
+                        Modifier
+                            .padding(top = 6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(eventColor(event.type))
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column {
+                        Text(event.message, style = MaterialTheme.typography.bodySmall)
                         Text(
-                            text = "Superuser / Root (su)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = when (rootStatus) {
-                                is RootExecutor.RootStatus.Granted -> "Granted (${rootStatus.details})"
-                                is RootExecutor.RootStatus.Denied -> "Denied or Prompt needed"
-                                RootExecutor.RootStatus.NotAvailable -> "Not detected"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
+                            fmt.format(Date(event.timestampMillis)),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                TextButton(onClick = onVerifyRoot) {
-                    Text("Check")
-                }
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Battery Optimizations
-            PermissionRow(
-                icon = Icons.Default.BatteryChargingFull,
-                title = "Battery Optimization",
-                description = if (isIgnoringBatteryOptimizations) "Unrestricted background execution" else "Recommended for background AlarmManager accuracy",
-                isGranted = isIgnoringBatteryOptimizations,
-                actionLabel = "Whitelist",
-                onAction = {
-                    try {
-                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        context.startActivity(intent)
-                    }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (events.size > 5) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all ${events.size}") }
                 }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            // Notifications
-            PermissionRow(
-                icon = Icons.Default.Notifications,
-                title = "Notifications",
-                description = "Required for warning countdown and cancellation alerts",
-                isGranted = true,
-                actionLabel = "Grant",
-                onAction = onNotificationClick
-            )
+                TextButton(onClick = onClear) { Text("Clear") }
+            }
         }
     }
 }
 
 @Composable
-private fun MinimalToggleRow(
+private fun eventColor(type: EventType): Color = when (type) {
+    EventType.ACTION -> MaterialTheme.colorScheme.primary
+    EventType.WARNING -> MaterialTheme.colorScheme.tertiary
+    EventType.CANCELLED, EventType.POSTPONED -> MaterialTheme.colorScheme.secondary
+    EventType.FAILED -> MaterialTheme.colorScheme.error
+    EventType.INFO -> MaterialTheme.colorScheme.outline
+}
+
+@Composable
+private fun ActionTestCard(currentMode: PowerOffMode, onTestClick: () -> Unit) {
+    SectionCard(title = "Test it", icon = Icons.Default.CheckCircle) {
+        Text(
+            "Run \"${currentMode.title}\" now to check the permissions work on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        FilledTonalButton(onClick = onTestClick, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Run test")
+        }
+    }
+}
+
+// endregion
+
+// region building blocks
+
+@Composable
+private fun ToggleRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -980,35 +1072,19 @@ private fun MinimalToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -1021,87 +1097,71 @@ private fun PermissionRow(
     actionLabel: String,
     onAction: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isGranted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (isGranted) GoodGreen else MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!isGranted) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel)
-            }
+        if (isGranted) {
+            Icon(Icons.Default.CheckCircle, contentDescription = "Granted", tint = GoodGreen, modifier = Modifier.size(18.dp))
         } else {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Granted",
-                tint = Color(0xFF2E7D32),
-                modifier = Modifier.size(18.dp)
-            )
+            TextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
 
 @Composable
-private fun ActionTestCard(
-    currentMode: PowerOffMode,
-    onTestClick: () -> Unit
-) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = "Manual Test",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Immediately trigger '${currentMode.title}' to verify permission and execution behavior.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onTestClick,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PowerSettingsNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Test '${currentMode.title}' Now")
-            }
-        }
+private fun CustomTimeoutDialog(initialMinutes: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+    var field by remember {
+        val initial = initialMinutes.toString()
+        mutableStateOf(TextFieldValue(initial, selection = TextRange(0, initial.length)))
     }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val text = field.text
+    val minutes = text.toIntOrNull()
+    val valid = minutes != null && minutes in AppSettings.MIN_TIMEOUT_MINUTES..AppSettings.MAX_TIMEOUT_MINUTES
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom time") },
+        text = {
+            OutlinedTextField(
+                value = field,
+                onValueChange = { new ->
+                    val digits = new.text.filter(Char::isDigit).take(4)
+                    field = new.copy(text = digits, selection = TextRange(minOf(new.selection.end, digits.length)))
+                },
+                modifier = Modifier.focusRequester(focusRequester),
+                label = { Text("Minutes") },
+                singleLine = true,
+                isError = !valid,
+                supportingText = { Text("1 to ${AppSettings.MAX_TIMEOUT_MINUTES} minutes") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        },
+        confirmButton = { TextButton(onClick = { minutes?.let(onConfirm) }, enabled = valid) { Text("Set") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
+
+private fun Context.safeStart(intent: Intent): Boolean = try {
+    startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+}
+
+private fun Context.appVersion(): String = runCatching {
+    packageManager.getPackageInfo(packageName, 0).versionName
+}.getOrNull() ?: ""
+
+// endregion

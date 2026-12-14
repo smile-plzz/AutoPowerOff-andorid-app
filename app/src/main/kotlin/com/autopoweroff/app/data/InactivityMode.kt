@@ -2,12 +2,12 @@ package com.autopoweroff.app.data
 
 enum class InactivityMode(val title: String, val description: String) {
     SCREEN_OFF(
-        title = "Screen Off Only",
-        description = "Begins countdown when the display is locked or turned off."
+        title = "Screen off",
+        description = "Countdown starts when the screen turns off and resets when you wake the phone."
     ),
     ALWAYS(
-        title = "Continuous Inactivity",
-        description = "Powers off after timeout even if the screen was left awake, provided device is untouched."
+        title = "Screen left on",
+        description = "Also counts down while the screen is on. Touches, scrolling, typing and movement reset the timer."
     );
 
     companion object {
@@ -16,4 +16,3 @@ enum class InactivityMode(val title: String, val description: String) {
         }
     }
 }
-

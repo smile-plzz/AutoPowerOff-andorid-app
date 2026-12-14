@@ -3,36 +3,26 @@ package com.autopoweroff.app.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.autopoweroff.app.data.DefaultSettingsRepository
+import com.autopoweroff.app.data.EventLog
+import com.autopoweroff.app.data.EventType
 import com.autopoweroff.app.service.IdleTrackingService
 
 /**
- * Handles actions dispatched from notification buttons (e.g. Cancel countdown, Stop service).
+ * Handles notification buttons: cancel, snooze and turn monitoring off.
  */
 class ServiceActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
-        Log.i(TAG, "Received action: $action")
+        when (val action = intent.action) {
+            IdleTrackingService.ACTION_CANCEL_COUNTDOWN,
+            IdleTrackingService.ACTION_SNOOZE -> IdleTrackingService.send(context, action)
 
-        when (action) {
-            IdleTrackingService.ACTION_CANCEL_COUNTDOWN -> {
-                val serviceIntent = Intent(context, IdleTrackingService::class.java).apply {
-                    this.action = IdleTrackingService.ACTION_CANCEL_COUNTDOWN
-                }
-                context.startService(serviceIntent)
-            }
-            IdleTrackingService.ACTION_STOP -> {
-                val serviceIntent = Intent(context, IdleTrackingService::class.java).apply {
-                    this.action = IdleTrackingService.ACTION_STOP
-                }
-                context.startService(serviceIntent)
+            IdleTrackingService.ACTION_DISABLE -> {
+                DefaultSettingsRepository.getInstance(context).setEnabled(false)
+                EventLog.getInstance(context).add(EventType.INFO, "Monitoring turned off from notification")
+                IdleTrackingService.stop(context)
             }
         }
     }
-
-    companion object {
-        private const val TAG = "ServiceActionReceiver"
-    }
 }
-

@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-14
+### Added
+- **Power Off (No Root)** mode: opens the system power menu and taps "Power off" through the accessibility service, with a lock-screen fallback.
+- **Touch activity detection**: taps, scrolls and typing reset the timer in "Screen left on" mode, so the phone is not locked while you read.
+- **Pause for music and calls**: the idle action waits while audio plays or a call is active.
+- **Bedtime time picker and day selection**, with the next run shown in the app and notification.
+- **Snooze 15 min** button on the countdown notification, plus an in-app Cancel button.
+- **Custom timeout** (1 minute to 24 hours).
+- **Recent activity** history of actions, countdowns, cancellations and failures.
+- **Finish setup** banner listing what blocks the chosen action; live permission status for notifications and exact alarms.
+- Notification when an automatic action fails, and a "Turn off" button on the monitoring notification.
+- Monochrome notification and Quick Settings icon; tile shows the current timeout.
+- Monitoring restarts after an app update.
+- Signed, R8-minified release build (about 1.4 MB, down from 25 MB).
+
+### Fixed
+- Root shutdown ran blocking `su` calls on the main thread (could freeze the app for up to a minute).
+- Low-battery protection re-fired on every battery update; it now fires once per discharge.
+- Bedtime and low-battery shutdowns skipped the warning countdown; all triggers now use it.
+- Bedtime alarm was not scheduled while the screen was on, and the UI always showed 02:00.
+- After locking in "Screen off" mode the timer looped forever; it now waits for real activity.
+- A heads-up warning that lit the screen could cancel its own countdown.
+- Countdown showed time ticking while it was not armed.
+- Notification permission row always showed as granted.
+- The app asked for Superuser on every resume; root is now only checked when you ask.
+- Alarm-started service did not enter the foreground and could be killed.
+- Dark mode window flashed white on launch.
+
 ## [1.1.0] - 2026-11-02
 ### Added
 - **RTC Alarm Wakeups**: Implemented `AlarmManager.setExactAndAllowWhileIdle(ELAPSED_REALTIME_WAKEUP, ...)` and `AlarmReceiver` with wake lock to guarantee timing execution across Android Doze / Deep Sleep.

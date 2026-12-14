@@ -4,12 +4,12 @@ import android.app.Application
 import com.autopoweroff.app.data.AppSettings
 import com.autopoweroff.app.data.InactivityMode
 import com.autopoweroff.app.data.PowerOffMode
-import com.autopoweroff.app.data.SettingsRepository
+import com.autopoweroff.app.data.SettingsRepositoryTest.FakeSettingsRepository
+import com.autopoweroff.app.domain.Scheduling
+import com.autopoweroff.app.util.RootExecutor
+import java.time.DayOfWeek
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -27,104 +27,79 @@ class MainScreenViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private class FakeSettingsRepo : SettingsRepository {
-        private val _flow = MutableStateFlow(AppSettings())
-        override val settingsFlow: StateFlow<AppSettings> = _flow.asStateFlow()
-        override fun getSettings(): AppSettings = _flow.value
-        override fun updateSettings(settings: AppSettings) { _flow.value = settings }
-        override fun setEnabled(enabled: Boolean) { updateSettings(getSettings().copy(isEnabled = enabled)) }
-        override fun setIdleTimeoutMinutes(minutes: Int) { updateSettings(getSettings().copy(idleTimeoutMinutes = minutes)) }
-        override fun setPowerOffMode(mode: PowerOffMode) { updateSettings(getSettings().copy(powerOffMode = mode)) }
-        override fun setWarningCountdownSeconds(seconds: Int) { updateSettings(getSettings().copy(warningCountdownSeconds = seconds)) }
-        override fun setPauseWhileCharging(pause: Boolean) { updateSettings(getSettings().copy(pauseWhileCharging = pause)) }
-        override fun setResetOnMovement(reset: Boolean) { updateSettings(getSettings().copy(resetOnMovement = reset)) }
-        override fun setStartOnBoot(start: Boolean) { updateSettings(getSettings().copy(startOnBoot = start)) }
-        override fun setInactivityMode(mode: InactivityMode) { updateSettings(getSettings().copy(inactivityMode = mode)) }
-        override fun setLowBatteryAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(lowBatteryAutoOffEnabled = enabled)) }
-        override fun setLowBatteryThresholdPercent(percent: Int) { updateSettings(getSettings().copy(lowBatteryThresholdPercent = percent)) }
-        override fun setScheduledAutoOffEnabled(enabled: Boolean) { updateSettings(getSettings().copy(scheduledAutoOffEnabled = enabled)) }
-        override fun setScheduledTime(hour: Int, minute: Int) { updateSettings(getSettings().copy(scheduledHour = hour, scheduledMinute = minute)) }
-        override fun setWarningSoundEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningSoundEnabled = enabled)) }
-        override fun setWarningVibrationEnabled(enabled: Boolean) { updateSettings(getSettings().copy(warningVibrationEnabled = enabled)) }
-    }
-
     private class FakePermissionHelper(
         var accessibility: Boolean = true,
         var batteryOpt: Boolean = true,
-        var root: Boolean = false
+        var root: Boolean = false,
+        var notifications: Boolean = true
     ) : PermissionHelper {
-        override fun isAccessibilityGranted(): Boolean = accessibility
-        override fun isIgnoringBatteryOptimizations(): Boolean = batteryOpt
-        override suspend fun isRootAvailable(): Boolean = root
+        override fun isAccessibilityGranted() = accessibility
+        override fun isIgnoringBatteryOptimizations() = batteryOpt
+        override suspend fun isRootAvailable() = root
+        override fun areNotificationsEnabled() = notifications
     }
+
+    private fun vm(repo: FakeSettingsRepository = FakeSettingsRepository(), perms: FakePermissionHelper = FakePermissionHelper()) =
+        MainScreenViewModel(Application(), repo, perms, eventLog = null)
 
     @Before
-    fun setUp() {
-        Dispatchers.setMain(testDispatcher)
-    }
+    fun setUp() = Dispatchers.setMain(testDispatcher)
 
     @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+    fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun viewModel_initializesWithSettingsAndPermissions() = runTest(testDispatcher) {
-        val repo = FakeSettingsRepo()
-        val permissionHelper = FakePermissionHelper(
-            accessibility = true,
-            batteryOpt = true,
-            root = false
-        )
-        val viewModel = MainScreenViewModel(
-            application = Application(),
-            settingsRepository = repo,
-            permissionHelper = permissionHelper
-        )
-
+    fun init_readsPermissions() = runTest(testDispatcher) {
+        val viewModel = vm(perms = FakePermissionHelper(accessibility = true, batteryOpt = false, notifications = false))
         advanceUntilIdle()
-
-        assertTrue(viewModel.isAccessibilityGranted.value)
-        assertTrue(viewModel.isIgnoringBatteryOptimizations.value)
-        assertFalse(viewModel.isRootAvailable.value)
-        assertEquals(30, viewModel.settings.value.idleTimeoutMinutes)
+        val p = viewModel.permissions.value
+        assertTrue(p.accessibility)
+        assertFalse(p.batteryUnrestricted)
+        assertFalse(p.notifications)
+        assertFalse(p.rootAvailable)
+        assertEquals(RootExecutor.RootStatus.NotAvailable, viewModel.rootStatus.value)
     }
 
     @Test
-    fun viewModel_updatesSettingsViaActions() = runTest(testDispatcher) {
-        val repo = FakeSettingsRepo()
-        val permissionHelper = FakePermissionHelper()
-        val viewModel = MainScreenViewModel(
-            application = Application(),
-            settingsRepository = repo,
-            permissionHelper = permissionHelper
-        )
-
-        viewModel.setIdleTimeoutMinutes(60)
-        assertEquals(60, viewModel.settings.value.idleTimeoutMinutes)
-
-        viewModel.setPowerOffMode(PowerOffMode.ROOT_SHUTDOWN)
-        assertEquals(PowerOffMode.ROOT_SHUTDOWN, viewModel.settings.value.powerOffMode)
-
+    fun actions_updateSettings() = runTest(testDispatcher) {
+        val viewModel = vm()
+        viewModel.setIdleTimeoutMinutes(45)
         viewModel.setWarningCountdownSeconds(15)
-        assertEquals(15, viewModel.settings.value.warningCountdownSeconds)
-
         viewModel.setInactivityMode(InactivityMode.ALWAYS)
-        assertEquals(InactivityMode.ALWAYS, viewModel.settings.value.inactivityMode)
-
         viewModel.setLowBatteryAutoOffEnabled(true)
-        assertTrue(viewModel.settings.value.lowBatteryAutoOffEnabled)
-
         viewModel.setLowBatteryThresholdPercent(10)
-        assertEquals(10, viewModel.settings.value.lowBatteryThresholdPercent)
-
         viewModel.setScheduledAutoOffEnabled(true)
-        assertTrue(viewModel.settings.value.scheduledAutoOffEnabled)
-
+        viewModel.setScheduledTime(23, 15)
+        viewModel.toggleScheduledDay(Scheduling.dayBit(DayOfWeek.SUNDAY))
         viewModel.setWarningSoundEnabled(false)
-        assertFalse(viewModel.settings.value.warningSoundEnabled)
+        viewModel.setPauseDuringMediaOrCall(false)
 
-        viewModel.setWarningVibrationEnabled(false)
-        assertFalse(viewModel.settings.value.warningVibrationEnabled)
+        val s = viewModel.settings.value
+        assertEquals(45, s.idleTimeoutMinutes)
+        assertEquals(15, s.warningCountdownSeconds)
+        assertEquals(InactivityMode.ALWAYS, s.inactivityMode)
+        assertTrue(s.lowBatteryAutoOffEnabled)
+        assertEquals(10, s.lowBatteryThresholdPercent)
+        assertTrue(s.scheduledAutoOffEnabled)
+        assertEquals(23, s.scheduledHour)
+        assertEquals(15, s.scheduledMinute)
+        assertEquals(AppSettings.ALL_DAYS_MASK xor Scheduling.dayBit(DayOfWeek.SUNDAY), s.scheduledDaysMask)
+        assertFalse(s.warningSoundEnabled)
+        assertFalse(s.pauseDuringMediaOrCall)
+    }
+
+    @Test
+    fun blockingIssues_reflectModeRequirements() = runTest(testDispatcher) {
+        val viewModel = vm()
+        val noAccess = PermissionState(accessibility = false, notifications = true)
+        assertEquals(1, viewModel.blockingIssues(AppSettings(), noAccess, RootExecutor.RootStatus.Unknown).size)
+
+        val rootMode = AppSettings(powerOffMode = PowerOffMode.ROOT_SHUTDOWN)
+        assertEquals(1, viewModel.blockingIssues(rootMode, noAccess, RootExecutor.RootStatus.Denied("no")).size)
+        assertTrue(viewModel.blockingIssues(rootMode, noAccess, RootExecutor.RootStatus.Granted("uid=0")).isEmpty())
+
+        val allGood = PermissionState(accessibility = true, notifications = true)
+        assertTrue(viewModel.blockingIssues(AppSettings(), allGood, RootExecutor.RootStatus.Unknown).isEmpty())
+        assertEquals(1, viewModel.blockingIssues(AppSettings(), allGood.copy(notifications = false), RootExecutor.RootStatus.Unknown).size)
     }
 }

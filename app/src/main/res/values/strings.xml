@@ -1,17 +1,23 @@
 <resources>
     <string name="app_name">AutoPowerOff</string>
     <string name="accessibility_service_name">AutoPowerOff Assistant</string>
-    <string name="accessibility_service_description">AutoPowerOff uses this accessibility service exclusively to perform system lock screen actions and display the native power menu when device inactivity is detected.</string>
-    <string name="notification_channel_name">AutoPowerOff Monitoring</string>
-    <string name="notification_channel_desc">Shows ongoing device inactivity tracking and current timer status.</string>
-    <string name="warning_channel_name">AutoPowerOff Warning</string>
-    <string name="warning_channel_desc">Alerts you with sound/vibration before powering off or locking the device.</string>
-    <string name="cancel_auto_off">Cancel Auto-Off</string>
-    <string name="service_running_title">AutoPowerOff Active</string>
-    <string name="service_running_idle">Monitoring idle inactivity…</string>
-    <string name="service_paused_charging">Paused: Device is charging</string>
-    <string name="warning_notification_title">Device Inactive - Shutting Down Soon</string>
+    <string name="accessibility_service_summary">Locks or powers off the phone after inactivity.</string>
+    <string name="accessibility_service_description">AutoPowerOff uses this service to: (1) lock the screen or open the system power menu when your inactivity timer runs out, (2) tap the \"Power off\" button in that menu if you chose \"Power Off (No Root)\", and (3) notice that you tapped, scrolled or typed so the timer resets while you use the phone. It never reads, stores or sends what is on your screen.</string>
+    <string name="notification_channel_name">Monitoring</string>
+    <string name="notification_channel_desc">Ongoing notification while AutoPowerOff watches for inactivity.</string>
+    <string name="warning_channel_name">Power-off countdown</string>
+    <string name="warning_channel_desc">Heads-up countdown with Cancel and Snooze before the phone locks or powers off.</string>
+    <string name="alerts_channel_name">Problems</string>
+    <string name="alerts_channel_desc">Tells you when an automatic action could not run.</string>
+    <string name="cancel_auto_off">Cancel</string>
+    <string name="snooze_minutes">Snooze %1$d min</string>
+    <string name="action_turn_off_monitoring">Turn off</string>
+    <string name="action_failed_title">AutoPowerOff could not run the action</string>
+    <string name="service_running_title">AutoPowerOff is on</string>
+    <string name="service_running_idle">Monitoring inactivity</string>
+    <string name="service_paused_charging">Paused while charging</string>
+    <string name="warning_notification_title">Phone idle: turning off soon</string>
+    <string name="warning_title_bedtime">Bedtime: turning off soon</string>
+    <string name="warning_title_battery">Battery low: turning off soon</string>
     <string name="quick_settings_tile_label">Auto-Off</string>
-    <string name="test_power_action">Test Power Action</string>
-    <string name="verify_root_superuser">Verify Superuser Access</string>
 </resources>

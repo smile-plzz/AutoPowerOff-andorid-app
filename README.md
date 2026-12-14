@@ -1,64 +1,65 @@
 # AutoPowerOff for Android
 
-**AutoPowerOff** is a modern Android application designed to monitor device idle/unused time and automatically trigger a power-off or screen-lock action to conserve battery and protect privacy.
+AutoPowerOff locks or powers off your phone after a period of inactivity, at bedtime, or when the battery is nearly empty. Every automatic action shows a countdown notification with **Cancel** and **Snooze** first.
+
+## Download
+Get the signed APK from the [latest release](https://github.com/smile-plzz/AutoPowerOff-andorid-app/releases/latest). Android 8.0 or newer.
 
 ## Features
-- **Inactivity Detection with RTC Wakeup**: Tracks when the screen is off or the phone is left untouched, using hardware RTC `AlarmManager` wakeups that run reliably even in Android Deep Sleep / Doze mode.
-- **Configurable Idle Timer**: Set auto-off delays (5m, 10m, 15m, 30m, 1h, 2h, or custom).
-- **Multiple Turn-Off Modes**:
-  - **Root Power-Off**: Clean hardware shutdown via `su` with multi-command fallback (`svc power shutdown`, `/system/bin/svc power shutdown`, `reboot -p`, `setprop sys.powerctl shutdown`, `poweroff`). Includes interactive **"Verify Root"** tool in the UI.
-  - **Accessibility Lock & Sleep**: Instant lock & screen shutoff using Android Accessibility Service (Recommended for non-root).
-  - **Native Power Menu Trigger**: Brings up the system power dialog automatically.
-- **Smart Automations**:
-  - **Low Battery Auto-Power-Off**: Automatically turn off the device when battery falls below a selected percentage (5% - 20%).
-  - **Scheduled Bedtime Auto-Off**: Configure a designated time of day (e.g., 23:30) to automatically shut down the device.
-- **Quick Settings Tile**: 1-tap enable/disable toggle directly from the Android Quick Settings shade.
-- **Abort & Warning Countdown**: Visual heads-up notification with audio/vibration options and a configurable cancellation window (15s, 30s, 60s) before powering down.
-- **Motion Detection**: Reset inactivity timer when the phone is physically moved or picked up.
-- **Charger Protection**: Option to pause the auto-off timer while connected to power.
-- **Boot Persistence**: Option to resume monitoring automatically when the device boots.
-- **Modern Minimal UI & Icon**: Material 3 circular countdown hero dial, preset chips, and a glowing cyan geometric power icon.
+- **Inactivity timer**: 5 min to 2 h presets or a custom time (1 min to 24 h).
+- **Two triggers**
+  - *Screen off*: counts down once the screen turns off; waking the phone resets it.
+  - *Screen left on*: also counts while the screen is on; taps, scrolling, typing and movement reset it.
+- **Four actions**
+  - *Lock Screen & Sleep* (no root).
+  - *Power Off (No Root)*: opens the power menu and taps "Power off" for you. Works on most phones with English system language; falls back to locking.
+  - *Show Power Menu*: only opens the menu.
+  - *Root Hardware Shutdown*: clean power-off through `su` (Magisk, KernelSU, APatch).
+- **Bedtime**: power off at a set time on chosen days.
+- **Low battery**: power off at 3 to 20% to keep a reserve.
+- **Smart pauses**: while charging, while music plays or during a call.
+- **Countdown warning**: 15 s to 2 min, optional sound and vibration, Cancel and Snooze 15 min.
+- **Recent activity** log so you can confirm what ran overnight.
+- **Quick Settings tile**, start after reboot, exact Doze-proof alarms.
 
-## Project Structure
-```
-AutoPowerOff/
-├── app/
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── kotlin/com/autopoweroff/app/
-│   │   │   │   ├── data/          # AppSettings, PowerOffMode, InactivityMode, SettingsRepository
-│   │   │   │   ├── service/       # IdleTrackingService, AutoPowerOffAccessibilityService, AutoPowerOffTileService
-│   │   │   │   ├── receiver/      # AlarmReceiver, BootReceiver, ServiceActionReceiver
-│   │   │   │   ├── ui/            # Compose UI (MainScreen, MainScreenViewModel, Theme)
-│   │   │   │   └── util/          # RootExecutor, PowerActionManager, MotionDetector
-│   │   │   ├── res/               # XML configs, layouts, strings, themes
-│   │   │   └── AndroidManifest.xml
-│   │   ├── test/                  # Unit tests (SettingsRepositoryTest, PowerActionManagerTest, MainScreenViewModelTest)
-│   │   └── androidTest/           # Instrumented UI tests (MainScreenTest)
-├── README.md
-├── dev-log.md
-├── context.md
-└── CHANGELOG.md
+## Setup
+1. Install the APK and open AutoPowerOff.
+2. Follow the **Finish setup** card:
+   - Turn on **AutoPowerOff Assistant** in Accessibility settings (needed for every action except root).
+   - Allow **notifications** so you can see and cancel the countdown.
+   - Optional: allow **unrestricted battery** so the phone never stops monitoring.
+3. Choose a time, trigger and action, then turn AutoPowerOff on.
+4. Use **Test it** to check the action works on your phone.
+
+### Privacy
+The accessibility service only performs the lock and power-menu actions and notices that you tapped, scrolled or typed. It does not read, store or send screen content. The app has no internet permission.
+
+## Building
+Requires JDK 21 and the Android SDK (platform 36).
+
+```bash
+./gradlew testDebugUnitTest assembleDebug   # debug APK + unit tests
+./gradlew assembleRelease                    # signed release APK
 ```
 
-## Setup & Building
-1. Ensure JDK 21+ and Android SDK (Platform 35/36) are installed.
-2. Build via Gradle:
-   ```bash
-   ./gradlew assembleDebug
-   ```
-3. Run unit tests:
-   ```bash
-   ./gradlew test
-   ```
-4. Output APK location:
-   `app/build/outputs/apk/debug/app-debug.apk`
+Release signing reads `keystore.properties` in the project root (git-ignored):
 
-## Usage
-1. Open AutoPowerOff and configure desired permissions:
-   - **Accessibility Service**: Required for non-root Screen Lock & Power Menu.
-   - **Notifications**: Required on Android 13+ to display the warning countdown notification.
-   - **Battery Optimization**: Whitelist recommended for continuous background execution.
-   - **Root Access**: Optional; only needed for true hardware shutdown.
-2. Select your inactivity timeout and turn-off mode.
-3. Toggle "AutoPowerOff Enabled" to activate monitoring.
+```properties
+storeFile=/path/to/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+or the environment variables `AUTOPOWEROFF_KEYSTORE`, `AUTOPOWEROFF_KEYSTORE_PASSWORD`, `AUTOPOWEROFF_KEY_ALIAS` and `AUTOPOWEROFF_KEY_PASSWORD`. Without them the release APK is built unsigned.
+
+## Project structure
+```
+app/src/main/kotlin/com/autopoweroff/app/
+├── data/      AppSettings, modes, SettingsRepository, EventLog
+├── domain/    Scheduling (pure, unit-tested rules)
+├── service/   IdleTrackingService, accessibility service, Quick Settings tile
+├── receiver/  Alarm, boot/update and notification-action receivers
+├── ui/        Compose screen, ViewModel, theme
+└── util/      PowerActionManager, RootExecutor, MotionDetector
+```

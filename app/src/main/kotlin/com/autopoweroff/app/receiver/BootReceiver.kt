@@ -8,26 +8,22 @@ import com.autopoweroff.app.data.DefaultSettingsRepository
 import com.autopoweroff.app.service.IdleTrackingService
 
 /**
- * Automatically starts the IdleTrackingService upon device boot if configured in settings.
+ * Restarts monitoring after a reboot (when "Start on boot" is on) and after an app update.
  */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-
-        Log.i(TAG, "Device boot completed, checking AutoPowerOff settings...")
         val settings = DefaultSettingsRepository.getInstance(context).getSettings()
-
-        if (settings.isEnabled && settings.startOnBoot) {
-            Log.i(TAG, "Starting IdleTrackingService on boot.")
-            IdleTrackingService.start(context)
-        } else {
-            Log.i(TAG, "Start on boot is disabled (isEnabled=${settings.isEnabled}, startOnBoot=${settings.startOnBoot}).")
+        val shouldStart = when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED -> settings.isEnabled && settings.startOnBoot
+            Intent.ACTION_MY_PACKAGE_REPLACED -> settings.isEnabled
+            else -> false
         }
+        Log.i(TAG, "${intent.action}: start monitoring = $shouldStart")
+        if (shouldStart) IdleTrackingService.start(context)
     }
 
     companion object {
         private const val TAG = "BootReceiver"
     }
 }
-

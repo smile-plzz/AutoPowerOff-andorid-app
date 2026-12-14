@@ -55,7 +55,7 @@ class MotionDetector(
 
         // Threshold of significant motion
         if (delta > MOTION_THRESHOLD) {
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.elapsedRealtime()
             // Throttle to avoid repeated triggers within cooldown window
             if (now - lastTriggerTimestamp > DEBOUNCE_MS) {
                 lastTriggerTimestamp = now
