@@ -599,13 +599,15 @@ class IdleTrackingService : Service() {
     private fun playAlertFeedback(settings: AppSettings) {
         try {
             if (settings.warningVibrationEnabled) {
-                val effect = android.os.VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                    vibratorManager?.defaultVibrator?.vibrate(effect)
+                    vibratorManager?.defaultVibrator?.vibrate(
+                        android.os.VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1)
+                    )
                 } else {
+                    @Suppress("DEPRECATION")
                     val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    vibrator?.vibrate(effect)
+                    vibrator?.vibrate(longArrayOf(0, 400, 200, 400), -1)
                 }
             }
 

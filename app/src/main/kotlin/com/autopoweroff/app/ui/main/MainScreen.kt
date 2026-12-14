@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
@@ -42,6 +41,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -838,7 +838,7 @@ private fun SafetyAlertsCard(
             HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
             MinimalToggleRow(
-                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                icon = Icons.Default.VolumeUp,
                 title = "Audible Warning Sound",
                 subtitle = "Play alert tone when warning countdown begins",
                 checked = settings.warningSoundEnabled,
